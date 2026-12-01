@@ -1,0 +1,1712 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skisprung-Simulation: Physik des waagerechten Wurfs</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #080c14;
+            color: #e2e8f0;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            background: #1e293b;
+            border-radius: 999px;
+            outline: none;
+            border: 1px solid #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 17px;
+            height: 17px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+            transition: transform 0.12s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+            background: #7dd3fc;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- Header -->
+    <header class="bg-slate-900/95 backdrop-blur-md text-white shadow-lg border-b border-slate-800 sticky top-0 z-20">
+        <div class="max-w-[1650px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-sky-500/15 border border-sky-400/30 p-2 rounded-xl text-sky-400 shadow-inner">
+                    <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 5l6 9h5" />
+                        <path d="M13 17l9 5" />
+                        <circle cx="17" cy="9" r="1.8" />
+                        <path d="M12 13l4-2 3 1.5" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                        Skisprung-Physiklabor
+                        <span class="text-[11px] font-semibold uppercase tracking-wider bg-sky-500/15 text-sky-300 px-2.5 py-0.5 rounded-full border border-sky-400/30">
+                            Waagerechter Wurf &amp; Schanze
+                        </span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Anlauf-Energieerhaltung, Schanzentisch, Aufsprunghang, Absprung-Impuls &amp; V-Stil (RK4)</p>
+                </div>
+            </div>
+
+            <!-- Szenarien-Presets -->
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-slate-400 font-medium hidden xl:inline">Szenarien:</span>
+                <button id="preset-flat" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition">
+                    1. Reiner waagerechter Wurf (0°)
+                </button>
+                <button id="preset-hill" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition">
+                    2. Schanze mit Aufsprunghang (32°)
+                </button>
+                <button id="preset-worldcup" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">
+                    3. Weltcup (Absprung + V-Stil)
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hauptbereich -->
+    <main class="flex-1 max-w-[1650px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+        <!-- Links: Canvas, Live-Telemetrie & Kennzahlen (8 Spalten) -->
+        <div class="lg:col-span-8 flex flex-col gap-4">
+
+            <!-- Canvas-Karte -->
+            <div class="bg-slate-900 rounded-2xl shadow-xl border border-slate-800 overflow-hidden flex flex-col">
+                <!-- Steuerleiste über dem Canvas -->
+                <div class="bg-slate-900/95 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2">
+                        <button id="btn-start" class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-sm shadow-md shadow-sky-500/20 transition">
+                            <svg id="icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+                            <span id="text-start">Start</span>
+                        </button>
+                        <button id="btn-reset" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-sm transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                            Reset
+                        </button>
+                        <button id="btn-ghost" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-medium text-sm transition" title="Aktuelle Flugbahn als gestrichelte Vergleichskurve speichern">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                            <span class="hidden sm:inline">Spur merken</span>
+                        </button>
+                        <button id="btn-clear-ghost" class="hidden px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition">
+                            Vergleich löschen
+                        </button>
+                    </div>
+
+                    <!-- Zeitlupe & Vektor-Schalter -->
+                    <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                        <div class="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700">
+                            <span class="text-slate-400 font-medium">Tempo:</span>
+                            <select id="sim-speed" class="font-mono font-semibold text-sky-300 bg-transparent focus:outline-none cursor-pointer">
+                                <option value="0.25" class="bg-slate-900">0.25× (Zeitlupe)</option>
+                                <option value="0.5" class="bg-slate-900">0.5×</option>
+                                <option value="1" selected class="bg-slate-900">1.0× (Echtzeit)</option>
+                                <option value="2" class="bg-slate-900">2.0×</option>
+                            </select>
+                        </div>
+
+                        <label class="flex items-center gap-1.5 cursor-pointer select-none bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-700/70">
+                            <input type="checkbox" id="show-forces" checked class="rounded text-sky-500 bg-slate-900 border-slate-600 focus:ring-sky-500">
+                            <span class="font-medium text-slate-300">Kraftvektoren</span>
+                        </label>
+
+                        <label class="flex items-center gap-1.5 cursor-pointer select-none bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-700/70">
+                            <input type="checkbox" id="show-velocities" checked class="rounded text-sky-500 bg-slate-900 border-slate-600 focus:ring-sky-500">
+                            <span class="font-medium text-slate-300">v-Vektor</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Canvas-Container -->
+                <div class="relative w-full h-[390px] sm:h-[470px] lg:h-[530px] bg-gradient-to-b from-[#060b16] via-[#0c1a33] to-[#132747]">
+                    <canvas id="simCanvas"></canvas>
+
+                    <!-- Schwebende Live-Telemetrie -->
+                    <div class="absolute top-3 right-3 bg-slate-950/85 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-xl text-xs space-y-1.5 pointer-events-none min-w-[200px]">
+                        <div class="font-bold text-slate-300 uppercase tracking-wider text-[10px] border-b border-slate-800 pb-1 flex justify-between items-center">
+                            <span>Live-Telemetrie</span>
+                            <span id="live-status" class="text-amber-400">STARTBALKEN</span>
+                        </div>
+                        <div class="flex justify-between font-mono">
+                            <span class="text-slate-400">Zeit t:</span>
+                            <span id="live-t" class="font-semibold text-white">0.00 s</span>
+                        </div>
+                        <div class="flex justify-between font-mono">
+                            <span class="text-slate-400">Horiz. x:</span>
+                            <span id="live-x" class="font-semibold text-white">-35.7 m</span>
+                        </div>
+                        <div class="flex justify-between font-mono">
+                            <span class="text-slate-400">Höhe y:</span>
+                            <span id="live-y" class="font-semibold text-white">25.0 m</span>
+                        </div>
+                        <div class="flex justify-between font-mono">
+                            <span class="text-slate-400">v<sub>x</sub> / v<sub>y</sub>:</span>
+                            <span id="live-vxy" class="font-semibold text-slate-200">0.0 / 0.0</span>
+                        </div>
+                        <div class="flex justify-between font-mono pt-0.5 border-t border-slate-800/80">
+                            <span class="text-slate-400">Tempo |v|:</span>
+                            <span id="live-v" class="font-bold text-sky-400">0.0 km/h</span>
+                        </div>
+                    </div>
+
+                    <!-- Vektor-Legende -->
+                    <div id="vector-legend" class="absolute bottom-3 left-3 bg-slate-950/80 backdrop-blur-md border border-slate-800 rounded-xl px-3 py-2 shadow-lg text-[11px] flex flex-wrap gap-3 pointer-events-none">
+                        <span class="flex items-center gap-1.5 font-medium text-slate-300">
+                            <span class="w-3 h-1 bg-rose-500 inline-block rounded"></span> Gewicht F<sub>G</sub>
+                        </span>
+                        <span id="legend-drag" class="hidden flex items-center gap-1.5 font-medium text-slate-300">
+                            <span class="w-3 h-1 bg-amber-400 inline-block rounded"></span> Widerstand F<sub>W</sub>
+                        </span>
+                        <span id="legend-lift" class="hidden flex items-center gap-1.5 font-medium text-slate-300">
+                            <span class="w-3 h-1 bg-emerald-400 inline-block rounded"></span> Auftrieb F<sub>A</sub>
+                        </span>
+                        <span id="legend-vel" class="flex items-center gap-1.5 font-medium text-slate-300">
+                            <span class="w-3 h-1 bg-indigo-400 inline-block rounded"></span> Geschw. v
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4 KPI-Karten unter dem Canvas -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-slate-900 rounded-2xl p-3.5 border border-slate-800 shadow-md">
+                    <div class="text-xs font-medium text-slate-400">Hangweite (d)</div>
+                    <div id="res-slope-dist" class="text-2xl font-extrabold font-mono text-sky-400 mt-0.5">64.2 m</div>
+                    <div id="res-x" class="text-[11px] text-slate-400 mt-0.5">Horiz. Wurfweite x: 54.4 m</div>
+                </div>
+
+                <div class="bg-slate-900 rounded-2xl p-3.5 border border-slate-800 shadow-md">
+                    <div class="text-xs font-medium text-slate-400">Absprunggeschw. (v<sub>0</sub>)</div>
+                    <div id="res-v0" class="text-2xl font-extrabold font-mono text-emerald-400 mt-0.5">22.1 m/s</div>
+                    <div id="res-v0-kmh" class="text-[11px] text-slate-400 mt-0.5">79.7 km/h (Anlauf: 2.84 s)</div>
+                </div>
+
+                <div class="bg-slate-900 rounded-2xl p-3.5 border border-slate-800 shadow-md">
+                    <div class="text-xs font-medium text-slate-400">Flugzeit (t<sub>Flug</sub>)</div>
+                    <div id="res-t" class="text-2xl font-extrabold font-mono text-white mt-0.5">2.46 s</div>
+                    <div id="res-hdiff" class="text-[11px] text-slate-400 mt-0.5">Gesamt-Fallhöhe: 37.0 m</div>
+                </div>
+
+                <div class="bg-slate-900 rounded-2xl p-3.5 border border-slate-800 shadow-md">
+                    <div class="text-xs font-medium text-slate-400">Aufprallwinkel zum Hang</div>
+                    <div id="res-rel-angle" class="text-2xl font-extrabold font-mono text-amber-400 mt-0.5">11.8°</div>
+                    <div id="res-vend" class="text-[11px] text-slate-400 mt-0.5">v<sub>Land</sub>: 32.7 m/s (118 km/h)</div>
+                </div>
+            </div>
+
+            <!-- Dynamische Physik-Formel- & Erklärungskarte -->
+            <div class="bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-md">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5 mb-3">
+                    <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                        Physikalische Gleichungen &amp; Analyse
+                    </h2>
+                    <span id="mode-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30">
+                        Anlauf + Waagerechter Wurf
+                    </span>
+                </div>
+                <div id="physics-explanation" class="text-sm text-slate-300 space-y-2 leading-relaxed"></div>
+            </div>
+        </div>
+
+        <!-- Rechts: Bedienpanel (4 Spalten) -->
+        <div class="lg:col-span-4 flex flex-col gap-4">
+
+            <!-- 1. Schanzen-Geometrie & Starthöhe -->
+            <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800 shadow-md space-y-4">
+                <h2 class="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2 border-b border-slate-800 pb-2">
+                    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                    1. Schanze &amp; Starthöhe
+                </h2>
+
+                <!-- Starthöhe über Schanzentisch Δh_Anlauf -->
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="param-hinrun" class="text-xs font-semibold text-slate-200">Starthöhe über Tisch (Δh<sub>Anlauf</sub>)</label>
+                        <span id="val-hinrun" class="text-xs font-mono font-bold bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded border border-sky-400/30">25.0 m</span>
+                    </div>
+                    <input type="range" id="param-hinrun" min="5" max="45" step="0.5" value="25" class="w-full">
+                    <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                        <span>5 m (Niedrig)</span>
+                        <span id="inrun-v0-preview" class="text-sky-400 font-mono">→ v₀ = 22.1 m/s</span>
+                        <span>45 m (Hoch)</span>
+                    </div>
+                </div>
+
+                <!-- Optionale Schneereibung μ auf der Anlaufspur -->
+                <div class="flex items-center justify-between bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-700/70">
+                    <div>
+                        <span class="text-xs font-semibold text-slate-200 block">Schneereibung im Anlauf (μ = 0,03)</span>
+                        <span class="text-[10px] text-slate-400">Aus: Ideal v₀ = √(2·g·Δh<sub>Anlauf</sub>)</span>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-inrun-friction" class="sr-only peer">
+                        <div class="w-10 h-5 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-500"></div>
+                    </label>
+                </div>
+
+                <!-- Schanzentisch-Höhe h_Tisch -->
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="param-htable" class="text-xs font-semibold text-slate-200">Tischhöhe über Hangfuß (h<sub>Tisch</sub>)</label>
+                        <span id="val-htable" class="text-xs font-mono font-bold bg-slate-800 text-slate-200 px-2 py-0.5 rounded border border-slate-700">3.0 m</span>
+                    </div>
+                    <input type="range" id="param-htable" min="1" max="15" step="0.5" value="3" class="w-full">
+                    <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                        <span>1 m</span>
+                        <span>3 m (Standard)</span>
+                        <span>15 m (Klippe)</span>
+                    </div>
+                </div>
+
+                <!-- Aufsprunghang-Neigung alpha -->
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="param-alpha" class="text-xs font-semibold text-slate-200">Aufsprunghang-Neigung (α)</label>
+                        <span id="val-alpha" class="text-xs font-mono font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded border border-emerald-400/30">32° (Steilhang)</span>
+                    </div>
+                    <input type="range" id="param-alpha" min="0" max="40" step="1" value="32" class="w-full">
+                    <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                        <span>0° (Ebener Boden)</span>
+                        <span>32° (Schanze)</span>
+                        <span>40° (Steil)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Optionaler Absprung-Impuls -->
+            <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800 shadow-md space-y-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+                            2. Aktiver Absprung-Impuls (v<sub>y0</sub>)
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Aus: Waagerecht (v<sub>y0</sub> = 0) • An: Schräger Wurf</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-jump" class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-500"></div>
+                    </label>
+                </div>
+
+                <div id="jump-controls" class="pt-2 border-t border-slate-800 opacity-45 pointer-events-none transition-opacity">
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="param-vy0" class="text-xs font-semibold text-slate-200">Vertikaler Impuls (v<sub>y0</sub> nach oben)</label>
+                        <span id="val-vy0" class="text-xs font-mono font-bold bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded border border-indigo-400/30">2.8 m/s</span>
+                    </div>
+                    <input type="range" id="param-vy0" min="0.5" max="5.0" step="0.1" value="2.8" class="w-full">
+                    <p class="text-[11px] text-slate-400 mt-1.5">
+                        Reale Skispringer erzeugen durch Beinstreckung am Tisch ca. <strong>2,5 – 3,5 m/s</strong> Vertikalgeschwindigkeit.
+                    </p>
+                </div>
+            </div>
+
+            <!-- 3. Optionale Aerodynamik (Luftwiderstand & V-Stil-Auftrieb) -->
+            <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800 shadow-md space-y-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+                            3. Aerodynamik im V-Stil (F<sub>W</sub> &amp; F<sub>A</sub>)
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Luftwiderstand &amp; aerodynamischer Auftrieb</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-aero" class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                </div>
+
+                <div id="aero-controls" class="pt-2 border-t border-slate-800 space-y-3 opacity-45 pointer-events-none transition-opacity">
+                    <!-- Flugstil-Schnellwahl -->
+                    <div>
+                        <label class="text-xs font-semibold text-slate-300 block mb-1.5">Flugstil-Profil:</label>
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button type="button" data-aero="drag-only" class="aero-preset-btn px-2 py-1.5 text-[11px] font-medium rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                                Nur Bremse
+                            </button>
+                            <button type="button" data-aero="parallel" class="aero-preset-btn px-2 py-1.5 text-[11px] font-medium rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                                Parallel-Stil
+                            </button>
+                            <button type="button" data-aero="v-style" class="aero-preset-btn px-2 py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500 bg-emerald-500/20 text-emerald-300 transition">
+                                V-Stil (Segeln)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- c_w Wert -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="param-cw" class="text-xs font-semibold text-slate-200">Widerstandsbeiwert (c<sub>w</sub>)</label>
+                            <span id="val-cw" class="text-xs font-mono font-bold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-400/30">0.55</span>
+                        </div>
+                        <input type="range" id="param-cw" min="0.20" max="1.30" step="0.05" value="0.55" class="w-full">
+                    </div>
+
+                    <!-- c_a Wert -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="param-ca" class="text-xs font-semibold text-slate-200">Auftriebsbeiwert (c<sub>a</sub>)</label>
+                            <span id="val-ca" class="text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-400/30">0.80</span>
+                        </div>
+                        <input type="range" id="param-ca" min="0.00" max="1.25" step="0.05" value="0.80" class="w-full">
+                    </div>
+
+                    <!-- Masse m -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="param-mass" class="text-xs font-semibold text-slate-200">Gesamtmasse (Springer + Ski)</label>
+                            <span id="val-mass" class="text-xs font-mono font-bold bg-slate-800 text-slate-200 px-2 py-0.5 rounded border border-slate-700">68 kg</span>
+                        </div>
+                        <input type="range" id="param-mass" min="50" max="90" step="1" value="68" class="w-full">
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * PHYSIK-ENGINE: ANLAUFSPUR (ENERGIEERHALTUNG) + FLUGPHASE (RK4, dt = 0.005s)
+         * ============================================================================
+         * Welt-Koordinatensystem (in Metern):
+         * - x = 0: Absprungkante des Schanzentisches
+         * - y = 0: Oberkante des Schanzentisches (waagerechter Tischabschnitt)
+         * - x < 0, y > 0: Anlaufspur (Übergangsbogen R + 35° Rampe)
+         * - x = 0, y = -hTable: Fuß des Schanzentisches / Beginn des Aufsprunghangs
+         * - x > 0, y <= -hTable: Aufsprunghang mit Neigungswinkel alpha + Auslaufbogen
+         */
+
+        const G = 9.81;              // Erdbeschleunigung (m/s²)
+        const RHO = 1.225;           // Luftdichte (kg/m³)
+        const AREA = 0.85;           // Wirksame Fläche im Flug (m²)
+        const MU_SNOW = 0.03;        // Gleitreibungskoeffizient im Anlauf
+        const DT = 0.005;            // RK4-Integrationsschrittweite (s)
+
+        const INRUN_DEG = 35;        // Neigung der Anlaufspur (35°)
+        const INRUN_RAD = (INRUN_DEG * Math.PI) / 180;
+        const TRANSITION_R = 24;     // Übergangsradius vor dem Schanzentisch (m)
+        const TABLE_FLAT_LEN = 3.5;  // Länge des waagerechten Schanzentisches vor x = 0 (m)
+        const MAX_TOWER_H = 48;      // Gesamthöhe des Anlaufturms über dem Tisch (m)
+
+        const state = {
+            hInrun: 25.0,            // Starthöhe über Schanzentisch Δh_Anlauf (m)
+            inrunFriction: false,    // Schneereibung μ im Anlauf aktiv?
+            hTable: 3.0,             // Höhe des Schanzentisches über dem Hangfuß (m)
+            alphaDeg: 32,            // Hangneigungswinkel alpha (0° - 40°)
+            useJump: false,          // Aktiver Absprung-Impuls vy0 aktiv?
+            vy0: 2.8,                // Vertikale Absprunggeschwindigkeit nach oben (m/s)
+            useAero: false,          // Aerodynamik (FW & FA) im Flug aktiv?
+            cw: 0.55,                // Widerstandsbeiwert
+            ca: 0.80,                // Auftriebsbeiwert
+            mass: 68,                // Gesamtmasse (kg)
+
+            // Animation & Darstellung
+            isRunning: false,
+            isFinished: false,
+            simTime: 0,
+            timeScale: 1.0,
+            lastFrameTime: null,
+            showForces: true,
+            showVelocities: true,
+
+            // Berechnete Bahndaten
+            fullTimeline: [],
+            flightTrajectory: [],
+            flightStartTime: 0,
+            ghostTrajectory: null,
+            summary: null
+        };
+
+        // DOM-Referenzen
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const elHInrun = document.getElementById('param-hinrun');
+        const elInrunFriction = document.getElementById('toggle-inrun-friction');
+        const elHTable = document.getElementById('param-htable');
+        const elAlpha = document.getElementById('param-alpha');
+        const elToggleJump = document.getElementById('toggle-jump');
+        const elVy0 = document.getElementById('param-vy0');
+        const elToggleAero = document.getElementById('toggle-aero');
+        const elCw = document.getElementById('param-cw');
+        const elCa = document.getElementById('param-ca');
+        const elMass = document.getElementById('param-mass');
+
+        /**
+         * Berechnet die Höhe y(x) >= 0 der Anlaufspur für x <= 0.
+         * Besteht aus:
+         * 1) Waagerechtem Schanzentisch von x = -TABLE_FLAT_LEN bis x = 0 (y = 0)
+         * 2) Kreisbogen-Übergang (Radius TRANSITION_R) von 0° bis 35°
+         * 3) Gerader 35°-Anlauframpe bis zur Turmspitze
+         */
+        function getInrunY(x) {
+            if (x >= -TABLE_FLAT_LEN) return 0;
+
+            const xCurveEnd = -TABLE_FLAT_LEN;
+            const xCurveStart = xCurveEnd - TRANSITION_R * Math.sin(INRUN_RAD);
+            const yCurveStart = TRANSITION_R * (1 - Math.cos(INRUN_RAD));
+
+            if (x >= xCurveStart) {
+                const dx = xCurveEnd - x;
+                return TRANSITION_R - Math.sqrt(Math.max(0, TRANSITION_R * TRANSITION_R - dx * dx));
+            } else {
+                const dxStraight = xCurveStart - x;
+                return yCurveStart + dxStraight * Math.tan(INRUN_RAD);
+            }
+        }
+
+        /**
+         * Bestimmt die x-Koordinate (<= 0) auf der Anlaufspur für eine gewünschte Höhe targetY >= 0.
+         */
+        function getInrunXForHeight(targetY) {
+            if (targetY <= 0.0001) return -TABLE_FLAT_LEN;
+
+            const xCurveEnd = -TABLE_FLAT_LEN;
+            const xCurveStart = xCurveEnd - TRANSITION_R * Math.sin(INRUN_RAD);
+            const yCurveStart = TRANSITION_R * (1 - Math.cos(INRUN_RAD));
+
+            if (targetY <= yCurveStart) {
+                const inside = Math.max(0, 2 * TRANSITION_R * targetY - targetY * targetY);
+                return xCurveEnd - Math.sqrt(inside);
+            } else {
+                const dyStraight = targetY - yCurveStart;
+                return xCurveStart - dyStraight / Math.tan(INRUN_RAD);
+            }
+        }
+
+        /**
+         * Berechnet die Höhe y_Hang(x) des Aufsprunghangs für x >= 0.
+         * Der Hang beginnt unterhalb des Schanzentisches bei (0, -hTable),
+         * fällt linear mit Winkel alpha ab und geht ab Hangweite d = 125 m in einen sanften Auslaufbogen über.
+         */
+        function getSlopeY(x, alphaRad) {
+            const baseY = -state.hTable;
+            if (x <= 0 || alphaRad <= 0.0005) return baseY;
+
+            const cosA = Math.cos(alphaRad);
+            const tanA = Math.tan(alphaRad);
+            const outrunStartD = 125.0;
+            const outrunStartX = outrunStartD * cosA;
+
+            if (x <= outrunStartX) {
+                return baseY - x * tanA;
+            } else {
+                const yAtOutrun = baseY - outrunStartX * tanA;
+                const dxOut = x - outrunStartX;
+                const curveLen = 36.0;
+                if (dxOut < curveLen) {
+                    const effectiveTan = tanA * (1 - dxOut / (2 * curveLen));
+                    return yAtOutrun - dxOut * effectiveTan;
+                } else {
+                    return yAtOutrun - (tanA * curveLen) / 2;
+                }
+            }
+        }
+
+        /**
+         * Berechnet den lokalen Hangneigungswinkel (in Radiant, positiv = abfallend) bei x.
+         */
+        function getLocalSlopeAngleRad(x, alphaRad) {
+            const eps = 0.05;
+            const x1 = Math.max(0, x - eps);
+            const x2 = x + eps;
+            const dy = getSlopeY(x2, alphaRad) - getSlopeY(x1, alphaRad);
+            return Math.atan2(-dy, x2 - x1);
+        }
+
+        /**
+         * Phase 1: Simulation der Anlaufphase vom Startbalken (Höhe hInrun) bis zum Schanzentisch (0, 0).
+         */
+        function simulateInrunPhase() {
+            const yStart = state.hInrun;
+            const xStart = getInrunXForHeight(yStart);
+
+            // Bogenlänge s entlang der Spur diskretisieren
+            const steps = 220;
+            const path = [];
+            let totalS = 0;
+            let px = xStart;
+            let py = yStart;
+            path.push({ s: 0, x: px, y: py });
+
+            for (let i = 1; i <= steps; i++) {
+                const frac = i / steps;
+                const nx = xStart * (1 - frac);
+                const ny = getInrunY(nx);
+                totalS += Math.hypot(nx - px, ny - py);
+                path.push({ s: totalS, x: nx, y: ny });
+                px = nx;
+                py = ny;
+            }
+
+            function samplePath(sQuery) {
+                if (sQuery <= 0) {
+                    const theta = Math.atan2(path[0].y - path[1].y, path[1].x - path[0].x);
+                    return { x: path[0].x, y: path[0].y, theta };
+                }
+                if (sQuery >= totalS) {
+                    return { x: 0, y: 0, theta: 0 };
+                }
+                let lo = 0, hi = path.length - 1;
+                while (lo <= hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (path[mid].s < sQuery) lo = mid + 1;
+                    else hi = mid - 1;
+                }
+                const i1 = Math.max(0, lo - 1);
+                const i2 = Math.min(path.length - 1, lo);
+                const p1 = path[i1], p2 = path[i2];
+                const f = (p2.s - p1.s) > 0 ? (sQuery - p1.s) / (p2.s - p1.s) : 0;
+                const x = p1.x + f * (p2.x - p1.x);
+                const y = p1.y + f * (p2.y - p1.y);
+                const theta = Math.atan2(p1.y - p2.y, p2.x - p1.x);
+                return { x, y, theta };
+            }
+
+            let t = 0;
+            let s = 0;
+            let v = 0.05;
+            const timeline = [];
+            const stepDt = 0.01;
+            let guard = 0;
+
+            while (s < totalS && guard < 3000) {
+                guard++;
+                const pt = samplePath(s);
+                timeline.push({
+                    phase: 'inrun',
+                    t,
+                    x: pt.x,
+                    y: pt.y,
+                    vx: v * Math.cos(pt.theta),
+                    vy: -v * Math.sin(pt.theta),
+                    forces: {
+                        Fg: state.mass * G,
+                        Fw_x: 0, Fw_y: 0, Fw_mag: 0,
+                        Fa_x: 0, Fa_y: 0, Fa_mag: 0
+                    }
+                });
+
+                let a_s = G * Math.sin(pt.theta);
+                if (state.inrunFriction) {
+                    a_s -= MU_SNOW * G * Math.cos(pt.theta);
+                }
+                a_s = Math.max(0.15, a_s);
+
+                s += v * stepDt + 0.5 * a_s * stepDt * stepDt;
+                v += a_s * stepDt;
+                t += stepDt;
+            }
+
+            // Exakte Energieerhaltung bei reibungsfreiem Anlauf: v0 = sqrt(2 * g * Delta_h)
+            const v0Exact = state.inrunFriction ? v : Math.sqrt(2 * G * state.hInrun);
+
+            timeline.push({
+                phase: 'inrun',
+                t,
+                x: 0,
+                y: 0,
+                vx: v0Exact,
+                vy: 0,
+                forces: {
+                    Fg: state.mass * G,
+                    Fw_x: 0, Fw_y: 0, Fw_mag: 0,
+                    Fa_x: 0, Fa_y: 0, Fa_mag: 0
+                }
+            });
+
+            return {
+                timeline,
+                duration: t,
+                v0: v0Exact,
+                xStart,
+                yStart
+            };
+        }
+
+        /**
+         * Berechnet Beschleunigungen (ax, ay) und Kräfte im freien Flug.
+         */
+        function computeFlightForces(vx, vy) {
+            const Fg = state.mass * G;
+            let Fx = 0;
+            let Fy = -Fg;
+
+            let Fw_x = 0, Fw_y = 0, Fw_mag = 0;
+            let Fa_x = 0, Fa_y = 0, Fa_mag = 0;
+
+            if (state.useAero) {
+                const v2 = vx * vx + vy * vy;
+                const v = Math.sqrt(v2);
+                if (v > 0.001) {
+                    const ux = vx / v;
+                    const uy = vy / v;
+                    const q = 0.5 * RHO * v2;
+
+                    // Luftwiderstand F_W entgegen der Bewegungsrichtung
+                    Fw_mag = q * AREA * state.cw;
+                    Fw_x = -Fw_mag * ux;
+                    Fw_y = -Fw_mag * uy;
+
+                    // Auftrieb F_A senkrecht zur Anströmrichtung nach oben
+                    Fa_mag = q * AREA * state.ca;
+                    Fa_x = Fa_mag * (-uy);
+                    Fa_y = Fa_mag * (ux);
+
+                    Fx += Fw_x + Fa_x;
+                    Fy += Fw_y + Fa_y;
+                }
+            }
+
+            return {
+                ax: Fx / state.mass,
+                ay: Fy / state.mass,
+                forces: { Fg, Fw_x, Fw_y, Fw_mag, Fa_x, Fa_y, Fa_mag }
+            };
+        }
+
+        /**
+         * Phase 2: RK4-Integration (dt = 0.005 s) der Flugbahn bis zum Aufprall auf den Hang.
+         */
+        function simulateFullJump() {
+            const inrun = simulateInrunPhase();
+            const alphaRad = (state.alphaDeg * Math.PI) / 180;
+
+            let tFlight = 0;
+            let x = 0;
+            let y = 0;
+            let vx = inrun.v0;
+            let vy = state.useJump ? state.vy0 : 0;
+            let yMax = 0;
+
+            const flightPoints = [];
+            flightPoints.push({
+                phase: 'flight',
+                t: inrun.duration,
+                tFlight: 0,
+                x, y, vx, vy,
+                forces: computeFlightForces(vx, vy).forces
+            });
+
+            const maxSteps = 8000;
+            for (let step = 0; step < maxSteps; step++) {
+                const k1 = computeFlightForces(vx, vy);
+                const k2 = computeFlightForces(vx + 0.5 * DT * k1.ax, vy + 0.5 * DT * k1.ay);
+                const k3 = computeFlightForces(vx + 0.5 * DT * k2.ax, vy + 0.5 * DT * k2.ay);
+                const k4 = computeFlightForces(vx + DT * k3.ax, vy + DT * k3.ay);
+
+                const vx_next = vx + (DT / 6) * (k1.ax + 2 * k2.ax + 2 * k3.ax + k4.ax);
+                const vy_next = vy + (DT / 6) * (k1.ay + 2 * k2.ay + 2 * k3.ay + k4.ay);
+
+                const x_next = x + (DT / 6) * (vx + 2 * (vx + 0.5 * DT * k1.ax) + 2 * (vx + 0.5 * DT * k2.ax) + (vx + DT * k3.ax));
+                const y_next = y + (DT / 6) * (vy + 2 * (vy + 0.5 * DT * k1.ay) + 2 * (vy + 0.5 * DT * k2.ay) + (vy + DT * k3.ay));
+                const tFlight_next = tFlight + DT;
+
+                if (y_next > yMax) yMax = y_next;
+
+                const slopeY = getSlopeY(x_next, alphaRad);
+                if (y_next <= slopeY && tFlight_next > 0.01) {
+                    const prevSlopeY = getSlopeY(x, alphaRad);
+                    const d1 = y - prevSlopeY;
+                    const d2 = slopeY - y_next;
+                    const frac = (d1 + d2) > 0 ? d1 / (d1 + d2) : 0;
+
+                    const landTFlight = tFlight + frac * DT;
+                    const landX = x + frac * (x_next - x);
+                    const landY = getSlopeY(landX, alphaRad);
+                    const landVx = vx + frac * (vx_next - vx);
+                    const landVy = vy + frac * (vy_next - vy);
+
+                    flightPoints.push({
+                        phase: 'flight',
+                        t: inrun.duration + landTFlight,
+                        tFlight: landTFlight,
+                        x: landX,
+                        y: landY,
+                        vx: landVx,
+                        vy: landVy,
+                        forces: computeFlightForces(landVx, landVy).forces
+                    });
+                    break;
+                }
+
+                tFlight = tFlight_next;
+                x = x_next;
+                y = y_next;
+                vx = vx_next;
+                vy = vy_next;
+
+                if (step % 2 === 0) {
+                    flightPoints.push({
+                        phase: 'flight',
+                        t: inrun.duration + tFlight,
+                        tFlight,
+                        x, y, vx, vy,
+                        forces: computeFlightForces(vx, vy).forces
+                    });
+                }
+            }
+
+            const last = flightPoints[flightPoints.length - 1];
+
+            // Bogenlänge d entlang des Aufsprunghangs vom Hangfuß (0, -hTable) bis zum Landepunkt berechnen
+            let slopeArcDist = 0;
+            let prevSx = 0;
+            let prevSy = -state.hTable;
+            const segs = 200;
+            for (let i = 1; i <= segs; i++) {
+                const sx = (last.x * i) / segs;
+                const sy = getSlopeY(sx, alphaRad);
+                slopeArcDist += Math.hypot(sx - prevSx, sy - prevSy);
+                prevSx = sx;
+                prevSy = sy;
+            }
+
+            const vEnd = Math.hypot(last.vx, last.vy);
+            const flightPitchDeg = Math.atan2(Math.abs(last.vy), last.vx) * (180 / Math.PI);
+            const localSlopeDeg = getLocalSlopeAngleRad(last.x, alphaRad) * (180 / Math.PI);
+            const relativeImpactDeg = Math.max(0, flightPitchDeg - localSlopeDeg);
+
+            state.flightStartTime = inrun.duration;
+            state.fullTimeline = [...inrun.timeline, ...flightPoints.slice(1)];
+            state.flightTrajectory = flightPoints;
+
+            state.summary = {
+                v0: inrun.v0,
+                inrunDuration: inrun.duration,
+                xStart: inrun.xStart,
+                yStart: inrun.yStart,
+                x: last.x,
+                y: last.y,
+                slopeDist: slopeArcDist,
+                tFlight: last.tFlight,
+                tTotal: last.t,
+                vEnd,
+                flightPitchDeg,
+                localSlopeDeg,
+                relativeImpactDeg,
+                yMax,
+                totalFallHeight: -last.y
+            };
+
+            updateSummaryUI();
+            updatePhysicsExplanation();
+        }
+
+        function getStateAtTime(t) {
+            const pts = state.fullTimeline;
+            if (!pts || pts.length === 0) return null;
+            if (t <= 0) return pts[0];
+            const last = pts[pts.length - 1];
+            if (t >= last.t) return last;
+
+            let lo = 0, hi = pts.length - 1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (pts[mid].t < t) lo = mid + 1;
+                else hi = mid - 1;
+            }
+
+            const i1 = Math.max(0, lo - 1);
+            const i2 = Math.min(pts.length - 1, lo);
+            if (i1 === i2) return pts[i1];
+
+            const p1 = pts[i1], p2 = pts[i2];
+            const frac = (p2.t - p1.t) > 0 ? (t - p1.t) / (p2.t - p1.t) : 0;
+
+            return {
+                phase: p1.phase,
+                t,
+                x: p1.x + frac * (p2.x - p1.x),
+                y: p1.y + frac * (p2.y - p1.y),
+                vx: p1.vx + frac * (p2.vx - p1.vx),
+                vy: p1.vy + frac * (p2.vy - p1.vy),
+                forces: p1.forces
+            };
+        }
+
+        function updateSummaryUI() {
+            const s = state.summary;
+            if (!s) return;
+
+            document.getElementById('res-slope-dist').textContent = `${s.slopeDist.toFixed(1)} m`;
+            document.getElementById('res-x').textContent = `Horiz. Wurfweite x: ${s.x.toFixed(1)} m`;
+
+            document.getElementById('res-v0').textContent = `${s.v0.toFixed(1)} m/s`;
+            document.getElementById('res-v0-kmh').textContent = `${(s.v0 * 3.6).toFixed(1)} km/h (Anlauf: ${s.inrunDuration.toFixed(2)} s)`;
+
+            document.getElementById('res-t').textContent = `${s.tFlight.toFixed(2)} s`;
+            document.getElementById('res-hdiff').textContent = `Gesamt-Fallhöhe: ${s.totalFallHeight.toFixed(1)} m`;
+
+            document.getElementById('res-rel-angle').textContent = `${s.relativeImpactDeg.toFixed(1)}°`;
+            document.getElementById('res-vend').textContent = `v_Land: ${s.vEnd.toFixed(1)} m/s (${(s.vEnd * 3.6).toFixed(0)} km/h)`;
+        }
+
+        function updatePhysicsExplanation() {
+            const container = document.getElementById('physics-explanation');
+            const badge = document.getElementById('mode-badge');
+            const s = state.summary;
+
+            const parts = ['Anlauf-Energieerhaltung'];
+            if (state.alphaDeg === 0 && !state.useJump && !state.useAero) {
+                parts.push('Reiner waagerechter Wurf (0°)');
+            } else {
+                if (state.alphaDeg > 0) parts.push(`Aufsprunghang (${state.alphaDeg}°)`);
+                if (state.useJump) parts.push(`Absprung (+${state.vy0.toFixed(1)} m/s)`);
+                if (state.useAero) parts.push('V-Stil-Aerodynamik');
+            }
+            badge.textContent = parts.join(' • ');
+
+            const inrunFormula = state.inrunFriction
+                ? `Mit Schneereibung (μ = 0,03): <strong>v₀ = ${s.v0.toFixed(2)} m/s</strong> (${(s.v0 * 3.6).toFixed(1)} km/h)`
+                : `Energieerhaltung (m·g·Δh<sub>Anlauf</sub> = ½·m·v₀²): <code>v₀ = √(2 · 9,81 · ${state.hInrun.toFixed(1)} m)</code> = <strong class="text-emerald-400">${s.v0.toFixed(2)} m/s</strong> (${(s.v0 * 3.6).toFixed(1)} km/h)`;
+
+            const flightFormula = (!state.useJump && !state.useAero)
+                ? `Reiner waagerechter Wurf ab Schanzentisch (y = 0): <code>x(t) = v₀ · t</code>, <code>y(t) = -½ · g · t²</code>.`
+                : `Numerische Integration (RK4, Δt = 0,005 s) mit ${state.useJump ? `Absprungimpuls v<sub>y0</sub> = +${state.vy0.toFixed(1)} m/s` : 'v<sub>y0</sub> = 0'}${state.useAero ? ` sowie Luftwiderstand F<sub>W</sub> (c<sub>w</sub> = ${state.cw.toFixed(2)}) und Auftrieb F<sub>A</sub> (c<sub>a</sub> = ${state.ca.toFixed(2)})` : ''}.`;
+
+            const slopeText = state.alphaDeg > 0
+                ? `Auf dem um <strong>α = ${state.alphaDeg}°</strong> geneigten Aufsprunghang erreicht der Springer eine Hangweite von <strong class="text-sky-400">d = ${s.slopeDist.toFixed(1)} m</strong> (horizontale Distanz x = ${s.x.toFixed(1)} m). Der Aufprallwinkel relativ zum Hang beträgt nur sanfte <strong class="text-amber-400">${s.relativeImpactDeg.toFixed(1)}°</strong>.`
+                : `Auf dem ebenen Boden (α = 0°, h<sub>Tisch</sub> = ${state.hTable.toFixed(1)} m) gilt analytisch <code>t = √(2·h<sub>Tisch</sub>/g)</code> und <code>x = v₀·t = ${s.x.toFixed(1)} m</code>.`;
+
+            container.innerHTML = `
+                <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-xs sm:text-sm space-y-1.5">
+                    <p>• <strong>Phase 1 (Anlauf, Δh<sub>Anlauf</sub> = ${state.hInrun.toFixed(1)} m):</strong> ${inrunFormula}</p>
+                    <p>• <strong>Phase 2 (Flugbahn):</strong> ${flightFormula}</p>
+                    <p>• <strong>Landung:</strong> ${slopeText}</p>
+                </div>
+            `;
+        }
+
+        /**
+         * ============================================================================
+         * CANVAS-RENDERING: VOLLSTÄNDIGE SCHANZEN-GEOMETRIE & DYNAMISCHER AUTO-ZOOM
+         * ============================================================================
+         */
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            draw();
+        }
+
+        function drawArrow(fromX, fromY, toX, toY, color, label) {
+            const dx = toX - fromX;
+            const dy = toY - fromY;
+            const len = Math.hypot(dx, dy);
+            if (len < 5) return;
+
+            const angle = Math.atan2(dy, dx);
+            const headLen = Math.min(10, len * 0.35);
+
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+
+            ctx.beginPath();
+            ctx.moveTo(fromX, fromY);
+            ctx.lineTo(toX, toY);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(toX, toY);
+            ctx.lineTo(toX - headLen * Math.cos(angle - Math.PI / 6), toY - headLen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(toX - headLen * Math.cos(angle + Math.PI / 6), toY - headLen * Math.sin(angle + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+
+            if (label) {
+                ctx.font = '700 11px Inter, sans-serif';
+                ctx.fillText(label, toX + Math.cos(angle) * 10 - 6, toY + Math.sin(angle) * 10 + 4);
+            }
+            ctx.restore();
+        }
+
+        function drawSkiJumper(px, py, vx, vy, phase) {
+            const flightAngle = Math.atan2(-vy, vx);
+            let bodyAngle = flightAngle;
+            if (phase === 'flight') {
+                bodyAngle = (state.useAero && state.ca > 0.2)
+                    ? Math.max(-0.22, flightAngle * 0.65 - 0.1)
+                    : flightAngle * 0.85;
+            }
+
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(bodyAngle);
+
+            // Ski
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-15, -2);
+            ctx.lineTo(17, -2);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(17, -4.5, 2.5, 0.2, Math.PI * 0.7);
+            ctx.stroke();
+
+            if (phase === 'inrun') {
+                // Aerodynamische Anlauf-Hocke
+                ctx.strokeStyle = '#f8fafc';
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                ctx.moveTo(-3, -3);
+                ctx.lineTo(-6, -10);
+                ctx.lineTo(5, -12);
+                ctx.stroke();
+
+                ctx.fillStyle = '#e11d48';
+                ctx.beginPath();
+                ctx.arc(8, -11, 3.8, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Flug-Vorlage
+                ctx.strokeStyle = '#e11d48';
+                ctx.lineWidth = 3.8;
+                ctx.beginPath();
+                ctx.moveTo(-4, -3);
+                ctx.lineTo(9, -10);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(7, -9);
+                ctx.lineTo(-3, -6);
+                ctx.stroke();
+
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.arc(12, -11.5, 3.8, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath();
+                ctx.arc(14, -11.5, 2.2, -0.7, 0.7);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function draw() {
+            const width = canvas.width / (window.devicePixelRatio || 1);
+            const height = canvas.height / (window.devicePixelRatio || 1);
+
+            ctx.clearRect(0, 0, width, height);
+            if (!state.summary) return;
+
+            const s = state.summary;
+            const alphaRad = (state.alphaDeg * Math.PI) / 180;
+            const currentPt = getStateAtTime(state.simTime);
+
+            // 1. Dynamischer Auto-Zoom: Alle wichtigen Punkte der Welt (Turmspitze, Startbalken, Tisch, K-Punkt & Landepunkt) einpassen
+            const towerTopY = Math.max(state.hInrun + 4, MAX_TOWER_H);
+            const towerLeftX = getInrunXForHeight(towerTopY) - 6;
+
+            const kPointWorldX = state.alphaDeg >= 10 ? 90 * Math.cos(alphaRad) : 60;
+            const kPointWorldY = getSlopeY(kPointWorldX, alphaRad);
+
+            let maxWorldX = Math.max(s.x * 1.15, kPointWorldX * 1.05, 50);
+            let maxWorldY = Math.max(towerTopY, s.yMax * 1.15);
+            let minWorldY = Math.min(s.y - 8, kPointWorldY - 6, -state.hTable - 8);
+
+            if (state.ghostTrajectory && state.ghostTrajectory.length > 0) {
+                const gLast = state.ghostTrajectory[state.ghostTrajectory.length - 1];
+                maxWorldX = Math.max(maxWorldX, gLast.x * 1.15);
+                minWorldY = Math.min(minWorldY, gLast.y - 8);
+            }
+
+            const padLeft = 44;
+            const padRight = 32;
+            const padTop = 26;
+            const padBottom = 34;
+
+            const drawW = width - padLeft - padRight;
+            const drawH = height - padTop - padBottom;
+
+            const worldSpanX = maxWorldX - towerLeftX;
+            const worldSpanY = maxWorldY - minWorldY;
+
+            // 1:1 Maßstab (keine Winkelverzerrung!)
+            const scale = Math.min(drawW / worldSpanX, drawH / worldSpanY);
+
+            const originX = padLeft - towerLeftX * scale;
+            const originY = padTop + maxWorldY * scale;
+
+            const toScreenX = (wx) => originX + wx * scale;
+            const toScreenY = (wy) => originY - wy * scale;
+
+            // 2. Hintergrund-Himmel & Gebirgssilhouette
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+            for (let i = 0; i < 30; i++) {
+                ctx.fillRect((i * 193) % width, (i * 83) % (height * 0.45), 1.5, 1.5);
+            }
+
+            ctx.fillStyle = '#0b1528';
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            ctx.lineTo(0, height * 0.60);
+            ctx.lineTo(width * 0.20, height * 0.38);
+            ctx.lineTo(width * 0.42, height * 0.56);
+            ctx.lineTo(width * 0.66, height * 0.32);
+            ctx.lineTo(width * 0.88, height * 0.52);
+            ctx.lineTo(width, height * 0.40);
+            ctx.lineTo(width, height);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // 3. Metrisches Koordinatengitter (Ursprung (0,0) = Schanzentisch-Kante)
+            ctx.save();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+            ctx.fillStyle = '#64748b';
+            ctx.font = '500 10px JetBrains Mono, monospace';
+            ctx.lineWidth = 1;
+
+            const rawStep = 65 / scale;
+            const niceSteps = [5, 10, 20, 25, 50, 100];
+            const gridStep = niceSteps.find(st => st >= rawStep) || 100;
+
+            const startGx = Math.floor(towerLeftX / gridStep) * gridStep;
+            for (let gx = startGx; gx <= maxWorldX; gx += gridStep) {
+                const sx = toScreenX(gx);
+                if (sx < padLeft - 10 || sx > width - 10) continue;
+                ctx.beginPath();
+                ctx.moveTo(sx, padTop - 8);
+                ctx.lineTo(sx, height - padBottom + 10);
+                ctx.stroke();
+                ctx.fillText(`${gx}m`, sx - 10, height - 10);
+            }
+
+            const startGy = Math.floor(minWorldY / gridStep) * gridStep;
+            for (let gy = startGy; gy <= maxWorldY; gy += gridStep) {
+                const sy = toScreenY(gy);
+                if (sy < 15 || sy > height - 22) continue;
+                ctx.beginPath();
+                ctx.moveTo(padLeft - 15, sy);
+                ctx.lineTo(width - 10, sy);
+                ctx.stroke();
+                ctx.fillText(`${gy}m`, 8, sy + 3);
+            }
+
+            // Achsenkreuz durch die Schanzentisch-Kante (x = 0, y = 0)
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(originX, padTop - 8);
+            ctx.lineTo(originX, height - padBottom + 10);
+            ctx.moveTo(padLeft - 10, originY);
+            ctx.lineTo(width - 10, originY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+
+            // 4. Aufsprunghang (beginnt bei x = 0, y = -hTable)
+            const slopeFootY = toScreenY(-state.hTable);
+            const slopeEndWorldX = (width - originX + 50) / scale;
+
+            ctx.save();
+            const snowGrad = ctx.createLinearGradient(0, slopeFootY - 20, 0, height);
+            snowGrad.addColorStop(0, '#e2e8f0');
+            snowGrad.addColorStop(0.35, '#94a3b8');
+            snowGrad.addColorStop(1, '#334155');
+
+            ctx.fillStyle = snowGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, slopeFootY);
+            ctx.lineTo(originX, slopeFootY);
+
+            const slopeSteps = 90;
+            for (let i = 1; i <= slopeSteps; i++) {
+                const wx = (slopeEndWorldX * i) / slopeSteps;
+                const wy = getSlopeY(wx, alphaRad);
+                ctx.lineTo(toScreenX(wx), toScreenY(wy));
+            }
+            ctx.lineTo(toScreenX(slopeEndWorldX), height);
+            ctx.lineTo(0, height);
+            ctx.closePath();
+            ctx.fill();
+
+            // Schnee-Oberkante
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(0, slopeFootY);
+            ctx.lineTo(originX, slopeFootY);
+            for (let i = 1; i <= slopeSteps; i++) {
+                const wx = (slopeEndWorldX * i) / slopeSteps;
+                const wy = getSlopeY(wx, alphaRad);
+                ctx.lineTo(toScreenX(wx), toScreenY(wy));
+            }
+            ctx.stroke();
+
+            // Distanzmarkierungen (alle 20 m entlang des Hangs) & K-Punkt (90 m)
+            for (let dMark = 20; dMark <= 140; dMark += 20) {
+                const mx = dMark * Math.cos(alphaRad);
+                const my = getSlopeY(mx, alphaRad);
+                if (mx > slopeEndWorldX * 0.94) break;
+                const sx = toScreenX(mx);
+                const sy = toScreenY(my);
+
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(sx, sy);
+                ctx.lineTo(sx - 2, sy + 7);
+                ctx.stroke();
+
+                ctx.fillStyle = '#0f172a';
+                ctx.font = '700 9px JetBrains Mono, monospace';
+                ctx.fillText(`${dMark}m`, sx - 9, sy + 16);
+            }
+
+            // K-Punkt bei 90 m Hangweite
+            if (state.alphaDeg >= 10) {
+                const kx = toScreenX(kPointWorldX);
+                const ky = toScreenY(kPointWorldY);
+                if (kPointWorldX < slopeEndWorldX * 0.94) {
+                    ctx.strokeStyle = '#f43f5e';
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.moveTo(kx, ky);
+                    ctx.lineTo(kx - 4, ky + 14);
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#fda4af';
+                    ctx.font = '700 10px JetBrains Mono, monospace';
+                    ctx.fillText('K-Punkt (90m)', kx - 24, ky + 26);
+                }
+            }
+            ctx.restore();
+
+            // 5. Vollständige Schanzen-Konstruktion (Anlaufturm, Rampe, Übergangsbogen, Schanzentisch & Startbalken)
+            const tableEdgeX = toScreenX(0);
+            const tableEdgeY = toScreenY(0);
+            const tableBackX = toScreenX(-TABLE_FLAT_LEN);
+            const towerLeftScreenX = toScreenX(getInrunXForHeight(towerTopY));
+            const towerTopScreenY = toScreenY(towerTopY);
+
+            ctx.save();
+            // Schanzentisch-Vorbau / Beton-Sockel von y = 0 bis y = -hTable
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(tableBackX - 10, tableEdgeY);
+            ctx.lineTo(tableEdgeX, tableEdgeY);
+            ctx.lineTo(tableEdgeX, slopeFootY);
+            ctx.lineTo(tableBackX - 18, slopeFootY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Höhenbeschriftung h_Tisch am Vorbau
+            if (state.hTable * scale >= 14) {
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '600 9px JetBrains Mono, monospace';
+                ctx.fillText(`h=${state.hTable.toFixed(1)}m`, tableEdgeX - 46, (tableEdgeY + slopeFootY) / 2 + 3);
+            }
+
+            // Hauptturm-Pfeiler links
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = '#334155';
+            const pillarW = Math.max(8, 2.2 * scale);
+            ctx.fillRect(towerLeftScreenX - pillarW / 2, towerTopScreenY, pillarW, Math.max(0, slopeFootY - towerTopScreenY));
+            ctx.strokeRect(towerLeftScreenX - pillarW / 2, towerTopScreenY, pillarW, Math.max(0, slopeFootY - towerTopScreenY));
+
+            // Stützpfeiler in der Mitte der Rampe
+            const midRampX = getInrunXForHeight(towerTopY) * 0.5;
+            const midRampY = getInrunY(midRampX);
+            const midScreenX = toScreenX(midRampX);
+            const midScreenY = toScreenY(midRampY);
+            ctx.fillRect(midScreenX - 4, midScreenY, 8, Math.max(0, slopeFootY - midScreenY));
+            ctx.strokeRect(midScreenX - 4, midScreenY, 8, Math.max(0, slopeFootY - midScreenY));
+
+            // Fachwerk-Streben unter der Anlaufspur
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1.4;
+            const trussCount = 22;
+            for (let i = 0; i <= trussCount; i++) {
+                const wx = getInrunXForHeight(towerTopY) * (i / trussCount);
+                const wy = getInrunY(wx);
+                const sx = toScreenX(wx);
+                const sy = toScreenY(wy);
+                ctx.beginPath();
+                ctx.moveTo(sx, sy);
+                ctx.lineTo(sx, sy + 9);
+                ctx.stroke();
+            }
+
+            // Stahlträger unter der Anlaufspur
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let i = 0; i <= 60; i++) {
+                const wx = getInrunXForHeight(towerTopY) * (1 - i / 60);
+                const wy = getInrunY(wx);
+                const sx = toScreenX(wx);
+                const sy = toScreenY(wy) + 2;
+                if (i === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            }
+            ctx.stroke();
+
+            // Eis-Anlaufspur (leuchtend Hellblau)
+            ctx.strokeStyle = '#7dd3fc';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            for (let i = 0; i <= 60; i++) {
+                const wx = getInrunXForHeight(towerTopY) * (1 - i / 60);
+                const wy = getInrunY(wx);
+                const sx = toScreenX(wx);
+                const sy = toScreenY(wy);
+                if (i === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            }
+            ctx.stroke();
+
+            // Schanzentisch-Absprungkante (Signalrot)
+            ctx.fillStyle = '#f43f5e';
+            ctx.fillRect(tableEdgeX - 8, tableEdgeY - 2, 9, 4);
+
+            // Beweglicher Startbalken auf der Anlaufspur bei Δh_Anlauf
+            const gateX = toScreenX(s.xStart);
+            const gateY = toScreenY(s.yStart);
+
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(gateX - 8, gateY - 12);
+            ctx.lineTo(gateX - 8, gateY + 2);
+            ctx.lineTo(gateX + 4, gateY + 2);
+            ctx.stroke();
+
+            // Maßlinie für Δh_Anlauf (Startbalken bis Schanzentisch-Höhe y = 0)
+            const dimX = Math.max(16, gateX - 24);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.65)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(dimX, gateY);
+            ctx.lineTo(gateX - 8, gateY);
+            ctx.moveTo(dimX, tableEdgeY);
+            ctx.lineTo(tableBackX - 10, tableEdgeY);
+            ctx.moveTo(dimX, gateY);
+            ctx.lineTo(dimX, tableEdgeY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = '700 10px JetBrains Mono, monospace';
+            ctx.fillText(`Δh=${state.hInrun.toFixed(1)}m`, dimX - 10, (gateY + tableEdgeY) / 2 + 3);
+            ctx.restore();
+
+            // 6. Geisterspur (Vergleichskurve)
+            if (state.ghostTrajectory && state.ghostTrajectory.length > 1) {
+                ctx.save();
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 2.2;
+                ctx.setLineDash([6, 5]);
+                ctx.beginPath();
+                state.ghostTrajectory.forEach((pt, idx) => {
+                    const sx = toScreenX(pt.x);
+                    const sy = toScreenY(pt.y);
+                    if (idx === 0) ctx.moveTo(sx, sy);
+                    else ctx.lineTo(sx, sy);
+                });
+                ctx.stroke();
+
+                const gLast = state.ghostTrajectory[state.ghostTrajectory.length - 1];
+                ctx.fillStyle = '#fbbf24';
+                ctx.font = '600 10px JetBrains Mono, monospace';
+                ctx.fillText('Vergleich', toScreenX(gLast.x) - 22, toScreenY(gLast.y) - 10);
+                ctx.restore();
+            }
+
+            // 7. Aktuelle Flugbahn (Vorschau + bereits geflogener Abschnitt)
+            ctx.save();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            state.flightTrajectory.forEach((pt, idx) => {
+                const sx = toScreenX(pt.x);
+                const sy = toScreenY(pt.y);
+                if (idx === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (state.simTime >= state.flightStartTime) {
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                let started = false;
+                for (const pt of state.flightTrajectory) {
+                    if (pt.t > state.simTime) break;
+                    const sx = toScreenX(pt.x);
+                    const sy = toScreenY(pt.y);
+                    if (!started) {
+                        ctx.moveTo(sx, sy);
+                        started = true;
+                    } else {
+                        ctx.lineTo(sx, sy);
+                    }
+                }
+                if (currentPt && currentPt.phase === 'flight') {
+                    ctx.lineTo(toScreenX(currentPt.x), toScreenY(currentPt.y));
+                }
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // 8. Maßlinie der Hangweite d & Landefahne
+            const landScreenX = toScreenX(s.x);
+            const landScreenY = toScreenY(s.y);
+
+            ctx.save();
+            // Maßlinie entlang des Hangs vom Tischfuß (0, -hTable) zum Landepunkt
+            if (s.x > 3) {
+                const perpX = Math.sin(alphaRad) * 14;
+                const perpY = Math.cos(alphaRad) * 14;
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(originX - perpX, slopeFootY + perpY);
+                ctx.lineTo(landScreenX - perpX, landScreenY + perpY);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Landefahne
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(landScreenX, landScreenY);
+            ctx.lineTo(landScreenX, landScreenY - 26);
+            ctx.stroke();
+
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.moveTo(landScreenX, landScreenY - 26);
+            ctx.lineTo(landScreenX + 16, landScreenY - 20);
+            ctx.lineTo(landScreenX, landScreenY - 14);
+            ctx.closePath();
+            ctx.fill();
+
+            // Weiten-Badge am Landepunkt
+            const distLabel = state.alphaDeg > 0
+                ? `d = ${s.slopeDist.toFixed(1)} m (x = ${s.x.toFixed(1)} m)`
+                : `x = ${s.x.toFixed(1)} m`;
+            ctx.font = '700 11px JetBrains Mono, monospace';
+            const tw = ctx.measureText(distLabel).width;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(landScreenX - tw / 2 - 7, landScreenY + 10, tw + 14, 21, 6);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(distLabel, landScreenX - tw / 2, landScreenY + 24);
+            ctx.restore();
+
+            // 9. Skispringer & Vektoren zeichnen
+            if (currentPt) {
+                const jx = toScreenX(currentPt.x);
+                const jy = toScreenY(currentPt.y);
+
+                if (state.showForces && currentPt.forces) {
+                    const f = currentPt.forces;
+                    const fScale = 44 / f.Fg;
+                    drawArrow(jx, jy, jx, jy + f.Fg * fScale, '#f43f5e', 'FG');
+
+                    if (currentPt.phase === 'flight' && state.useAero) {
+                        drawArrow(jx, jy, jx + f.Fw_x * fScale, jy - f.Fw_y * fScale, '#fbbf24', 'FW');
+                        drawArrow(jx, jy, jx + f.Fa_x * fScale, jy - f.Fa_y * fScale, '#34d399', 'FA');
+                    }
+                }
+
+                if (state.showVelocities) {
+                    const vScale = 1.45;
+                    drawArrow(jx, jy, jx + currentPt.vx * vScale, jy - currentPt.vy * vScale, '#818cf8', 'v');
+                }
+
+                drawSkiJumper(jx, jy, currentPt.vx, currentPt.vy, currentPt.phase);
+                updateLiveTelemetry(currentPt);
+            }
+        }
+
+        function updateLiveTelemetry(pt) {
+            const vMag = Math.hypot(pt.vx, pt.vy);
+            document.getElementById('live-t').textContent = `${pt.t.toFixed(2)} s`;
+            document.getElementById('live-x').textContent = `${pt.x.toFixed(1)} m`;
+            document.getElementById('live-y').textContent = `${pt.y.toFixed(1)} m`;
+            document.getElementById('live-vxy').textContent = `${pt.vx.toFixed(1)} / ${pt.vy.toFixed(1)}`;
+            document.getElementById('live-v').textContent = `${(vMag * 3.6).toFixed(1)} km/h`;
+
+            const statusEl = document.getElementById('live-status');
+            if (state.isFinished) {
+                statusEl.textContent = 'GELANDET';
+                statusEl.className = 'text-emerald-400 font-bold';
+            } else if (!state.isRunning && state.simTime === 0) {
+                statusEl.textContent = 'STARTBALKEN';
+                statusEl.className = 'text-amber-400 font-bold';
+            } else if (pt.phase === 'inrun') {
+                statusEl.textContent = 'ANLAUFSPUR';
+                statusEl.className = 'text-amber-300 font-bold';
+            } else {
+                statusEl.textContent = 'FLUGPHASE';
+                statusEl.className = 'text-sky-400 font-bold';
+            }
+        }
+
+        /**
+         * ============================================================================
+         * ANIMATION & BENUTZERINTERAKTION
+         * ============================================================================
+         */
+
+        function animationLoop(timestamp) {
+            if (!state.lastFrameTime) state.lastFrameTime = timestamp;
+            const elapsedSec = (timestamp - state.lastFrameTime) / 1000;
+            state.lastFrameTime = timestamp;
+
+            if (state.isRunning && state.summary) {
+                const dtReal = Math.min(elapsedSec, 0.05);
+                state.simTime += dtReal * state.timeScale;
+
+                if (state.simTime >= state.summary.tTotal) {
+                    state.simTime = state.summary.tTotal;
+                    state.isRunning = false;
+                    state.isFinished = true;
+                    updateStartButtonUI();
+                }
+                draw();
+            }
+            requestAnimationFrame(animationLoop);
+        }
+
+        function updateStartButtonUI() {
+            const btnText = document.getElementById('text-start');
+            const iconPlay = document.getElementById('icon-play');
+
+            if (state.isRunning) {
+                btnText.textContent = 'Pause';
+                iconPlay.innerHTML = '<path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zm7 0a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/>';
+            } else if (state.isFinished) {
+                btnText.textContent = 'Nochmal';
+                iconPlay.innerHTML = '<path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>';
+            } else {
+                btnText.textContent = state.simTime > 0 ? 'Weiter' : 'Start';
+                iconPlay.innerHTML = '<path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>';
+            }
+        }
+
+        function resetSimulation(autoStart = false) {
+            state.simTime = 0;
+            state.isFinished = false;
+            state.isRunning = autoStart;
+            state.lastFrameTime = null;
+            simulateFullJump();
+
+            if (state.summary) {
+                document.getElementById('inrun-v0-preview').textContent = `→ v₀ = ${state.summary.v0.toFixed(1)} m/s`;
+            }
+            updateStartButtonUI();
+            draw();
+        }
+
+        function syncInputsToState() {
+            state.hInrun = parseFloat(elHInrun.value);
+            state.inrunFriction = elInrunFriction.checked;
+            state.hTable = parseFloat(elHTable.value);
+            state.alphaDeg = parseInt(elAlpha.value, 10);
+            state.useJump = elToggleJump.checked;
+            state.vy0 = parseFloat(elVy0.value);
+            state.useAero = elToggleAero.checked;
+            state.cw = parseFloat(elCw.value);
+            state.ca = parseFloat(elCa.value);
+            state.mass = parseInt(elMass.value, 10);
+
+            document.getElementById('val-hinrun').textContent = `${state.hInrun.toFixed(1)} m`;
+            document.getElementById('val-htable').textContent = `${state.hTable.toFixed(1)} m`;
+            document.getElementById('val-alpha').textContent =
+                state.alphaDeg === 0 ? '0° (Ebener Boden)' : `${state.alphaDeg}° (Steilhang)`;
+            document.getElementById('val-vy0').textContent = `${state.vy0.toFixed(1)} m/s`;
+            document.getElementById('val-cw').textContent = state.cw.toFixed(2);
+            document.getElementById('val-ca').textContent = state.ca.toFixed(2);
+            document.getElementById('val-mass').textContent = `${state.mass} kg`;
+
+            const jumpBox = document.getElementById('jump-controls');
+            if (state.useJump) jumpBox.classList.remove('opacity-45', 'pointer-events-none');
+            else jumpBox.classList.add('opacity-45', 'pointer-events-none');
+
+            const aeroBox = document.getElementById('aero-controls');
+            const legendDrag = document.getElementById('legend-drag');
+            const legendLift = document.getElementById('legend-lift');
+            if (state.useAero) {
+                aeroBox.classList.remove('opacity-45', 'pointer-events-none');
+                legendDrag.classList.remove('hidden');
+                legendLift.classList.remove('hidden');
+            } else {
+                aeroBox.classList.add('opacity-45', 'pointer-events-none');
+                legendDrag.classList.add('hidden');
+                legendLift.classList.add('hidden');
+            }
+
+            resetSimulation(false);
+        }
+
+        [elHInrun, elInrunFriction, elHTable, elAlpha, elToggleJump, elVy0, elToggleAero, elCw, elCa, elMass].forEach(el => {
+            el.addEventListener('input', syncInputsToState);
+        });
+
+        // Aero-Profile Presets
+        document.querySelectorAll('.aero-preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.aero-preset-btn').forEach(b => {
+                    b.className = 'aero-preset-btn px-2 py-1.5 text-[11px] font-medium rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 transition';
+                });
+                btn.className = 'aero-preset-btn px-2 py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500 bg-emerald-500/20 text-emerald-300 transition';
+
+                const mode = btn.dataset.aero;
+                if (mode === 'drag-only') {
+                    elCw.value = 0.90;
+                    elCa.value = 0.00;
+                } else if (mode === 'parallel') {
+                    elCw.value = 0.65;
+                    elCa.value = 0.45;
+                } else if (mode === 'v-style') {
+                    elCw.value = 0.55;
+                    elCa.value = 0.80;
+                }
+                syncInputsToState();
+            });
+        });
+
+        // Szenarien-Buttons
+        document.getElementById('preset-flat').addEventListener('click', () => {
+            elHInrun.value = 20;
+            elInrunFriction.checked = false;
+            elHTable.value = 12;
+            elAlpha.value = 0;
+            elToggleJump.checked = false;
+            elToggleAero.checked = false;
+            syncInputsToState();
+        });
+
+        document.getElementById('preset-hill').addEventListener('click', () => {
+            elHInrun.value = 25;
+            elInrunFriction.checked = false;
+            elHTable.value = 3;
+            elAlpha.value = 32;
+            elToggleJump.checked = false;
+            elToggleAero.checked = false;
+            syncInputsToState();
+        });
+
+        document.getElementById('preset-worldcup').addEventListener('click', () => {
+            elHInrun.value = 32;
+            elInrunFriction.checked = true;
+            elHTable.value = 3;
+            elAlpha.value = 34;
+            elToggleJump.checked = true;
+            elVy0.value = 2.8;
+            elToggleAero.checked = true;
+            elCw.value = 0.55;
+            elCa.value = 0.80;
+            syncInputsToState();
+        });
+
+        // Playback-Buttons
+        document.getElementById('btn-start').addEventListener('click', () => {
+            if (state.isFinished) {
+                resetSimulation(true);
+            } else {
+                state.isRunning = !state.isRunning;
+                state.lastFrameTime = null;
+                updateStartButtonUI();
+                draw();
+            }
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => resetSimulation(false));
+
+        document.getElementById('btn-ghost').addEventListener('click', () => {
+            state.ghostTrajectory = state.flightTrajectory.map(p => ({ x: p.x, y: p.y }));
+            document.getElementById('btn-clear-ghost').classList.remove('hidden');
+            draw();
+        });
+
+        document.getElementById('btn-clear-ghost').addEventListener('click', () => {
+            state.ghostTrajectory = null;
+            document.getElementById('btn-clear-ghost').classList.add('hidden');
+            draw();
+        });
+
+        document.getElementById('sim-speed').addEventListener('change', (e) => {
+            state.timeScale = parseFloat(e.target.value);
+        });
+
+        document.getElementById('show-forces').addEventListener('change', (e) => {
+            state.showForces = e.target.checked;
+            draw();
+        });
+
+        document.getElementById('show-velocities').addEventListener('change', (e) => {
+            state.showVelocities = e.target.checked;
+            const legendVel = document.getElementById('legend-vel');
+            if (state.showVelocities) legendVel.classList.remove('hidden');
+            else legendVel.classList.add('hidden');
+            draw();
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = function () {
+            syncInputsToState();
+            resizeCanvas();
+            requestAnimationFrame(animationLoop);
+        };
+    </script>
+</body>
+</html>
